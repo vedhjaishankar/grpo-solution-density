@@ -18,7 +18,8 @@ We measure at the base model θ₀ and at GRPO checkpoints, reusing the same 200
 | GRPO step 50 | 48.4% | **0** |
 | GRPO step 400 (final) | 71.8% | **0** |
 
-The full write-up, with every figure and table, is **[`report/report.pdf`](report/report.pdf)**.
+The full write-up, with every figure and table, is the LaTeX report in `report/`. Build it with
+`./reproduce_figures.sh`, which writes `report/build/report.pdf`.
 
 - **SFT control:** it diverged to NaN during training. Its results are invalid and are not included (report, §4).
 - **Short-answer mode:** a post-hoc analysis (report, §3.6) suggests that much of θ₀'s density comes from
@@ -64,7 +65,7 @@ The script creates `.venv-report` (numpy, pandas, scipy, matplotlib; it uses `uv
 - writes the figures and LaTeX tables to `report/build/`;
 - compiles `report/build/report.pdf` if `tectonic` or `pdflatex` is available.
 
-The regenerated numbers are identical to the ones in the shipped report.
+The regenerated numbers are identical to the published run's.
 
 ## Running the full experiment (GPU)
 
@@ -117,7 +118,7 @@ data/                      Countdown data (checksummed) and the frozen eval/moni
 results/table/             per-question results of every evaluation (parquet; 968,000 eval rows)
 results/summary/           the same results as small CSVs, with a column dictionary (README.md)
 results/geometry/          update geometry per checkpoint; results/grpo_logs/: GRPO training logs
-report/                    report.tex, make_report.py (all figures and tables), report.pdf
+report/                    report.tex and make_report.py (all figures and tables); the PDF builds to report/build/
 tests/                     CPU tests (pytest); GPU tests run with --gpu
 ```
 

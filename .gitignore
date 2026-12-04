@@ -10,3 +10,4 @@ report/build/
 results/release/
 results/checks/
 results/*.zip
+report/report.pdf

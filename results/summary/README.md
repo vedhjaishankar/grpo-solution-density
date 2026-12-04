@@ -4,7 +4,7 @@ Qwen2.5-3B-Instruct on Countdown. For a model θ, 200 Gaussian weight perturbati
 same seeds at every model) are each evaluated greedily on 800 frozen Countdown problems (halves A and B, 400 each).
 "Density" is the share of perturbations that beat the unperturbed model. Models: the base model θ₀ (`step0`), GRPO
 checkpoints at steps 25, 50 and 400 (`step_025`, `step_050`, `step_400`), and centers along the line
-θ₀ + α(θ₄₀₀ − θ₀) (`interp_<α>`). The full method and results are in the report (`report/report.pdf` in this repository).
+θ₀ + α(θ₄₀₀ − θ₀) (`interp_<α>`). The full method and results are in the report (`report/report.tex`; `./reproduce_figures.sh` builds the PDF).
 
 **Not included:** the SFT control. That run diverged to NaN during training and its tables are invalid.
 
