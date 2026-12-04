@@ -1,0 +1,4 @@
+# frozen by scripts/set_tau.py after step 0: step-0 center accuracy + tau_pp; never change
+strict: 0.07875
+tau_pp: 3
+tolerant: 0.09625

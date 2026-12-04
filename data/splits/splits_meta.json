@@ -1,0 +1,39 @@
+{
+ "eval_strata": {
+  "A": {
+   "3": 203,
+   "4": 197
+  },
+  "B": {
+   "3": 203,
+   "4": 197
+  }
+ },
+ "last_position_used": 13033,
+ "n_excluded_keys": 2200,
+ "n_skipped_duplicate": 26,
+ "n_skipped_excluded": 8,
+ "splits_config": {
+  "eval": {
+   "half_seed": 0,
+   "halves": [
+    "A",
+    "B"
+   ],
+   "n": 800,
+   "stratify_by": "n_numbers"
+  },
+  "monitor": {
+   "n": 200
+  },
+  "pool": {
+   "n": 10000
+  },
+  "start_position": 2000,
+  "train_probe": {
+   "n": 300,
+   "seed": 0
+  }
+ },
+ "start_position": 2000
+}

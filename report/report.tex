@@ -1,0 +1,530 @@
+% Density after alignment: full results report (draft for the course write-up).
+% Build: .venv-report/bin/python report/make_report.py && tectonic report/report.tex --outdir report/build
+% Every number below comes from report/build/generated/*.tex, written from the results tables.
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{float}
+\usepackage[hidelinks]{hyperref}
+\usepackage[inline]{enumitem}
+\setlist{itemsep=2pt,topsep=4pt}
+\captionsetup{font=small,labelfont=bf}
+\graphicspath{{build/figures/}}
+\input{build/generated/numbers.tex}
+
+\newcommand{\tz}{\theta_0}
+\newcommand{\eps}{\varepsilon}
+\newcommand{\todo}[1]{\textcolor{orange!70!black}{[#1]}}
+\newcommand{\posthoc}{\textsc{post hoc}}
+
+\title{Does GRPO Change the Local Solution Density Around a Model's Weights?\\[4pt]
+\large Qwen2.5-3B-Instruct on Countdown: full results report}
+\author{Deep RL course project \\ \small draft compiled from the results tables, 2026-11-28}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We measure \emph{local solution density}: the share of small Gaussian weight perturbations
+$\theta+\sigma\eps$ ($\sigma=10^{-3}$, 200 fixed seeds) that make a model better than the unperturbed model
+on a frozen 800-problem Countdown evaluation set, confirmed on two disjoint halves.
+For Qwen2.5-3B-Instruct, density at the base weights $\tz$ is high: \kPpThreeZeroIsoTol/200 perturbations beat
+the greedy center by at least 3 percentage points on both halves (TOLERANT scorer; \kPpThreeZeroNATol/200 with
+norm-aware noise).
+After GRPO with a binary correctness reward, density collapses: \kPpThreeTwentyFiveIsoTol/200 after 25 steps,
+\kPpThreeFiftyIsoTol/200 after 50, and \kPpThreeFourHundredIsoTol/200 after 400 steps, under both noise types and both
+scorers. The paired comparison is complete. Every seed that improves $\tz$ stops improving after training
+(McNemar $p\approx\mcPFourHundredIsoTol$), and per-seed gains at $\tz$ and after training are uncorrelated.
+The trained model sits on a locally flat region at this scale: its 200 neighbours average \meanFourHundredIsoTol{}
+against a center of \ctrFourHundredIsoTol.
+Two findings qualify the headline.
+\begin{enumerate*}
+  \item[(i)] A \posthoc{} analysis shows that $\tz$'s greedy center answers \shortCtr{} of problems in
+  $\le\shortThr$ tokens, with almost no worked reasoning, at \shortAccCtr{} accuracy. Perturbations mostly push it
+  into writing out its reasoning, and per-seed accuracy correlates $r=\shortR$ with the share of short answers. Much
+  of $\tz$'s density therefore looks like escaping a poor decoding mode rather than finding better solutions in the
+  usual sense.
+  \item[(ii)] The supervised (SFT) control, meant to tell whether the collapse is specific to RL, diverged to NaN
+  at its second optimizer step, so that comparison is missing.
+\end{enumerate*}
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%=====================================================================
+\section{Question and summary}
+%=====================================================================
+\textbf{Question.} Does reinforcement learning with verifiable rewards (GRPO) change how many nearby points in
+weight space are better solutions than the current one? If a pretrained model sits in a ``thicket'' of nearby
+better solutions, random search around it succeeds often. Does RL fine-tuning use up that thicket, keep it, or move
+the model into a new one?
+
+\textbf{Measurement.} For a model $\theta$, draw $\eps_i\sim\mathcal N(0,I)$ for seeds $i=0,\dots,199$, evaluate
+$\theta+\sigma\eps_i$ greedily on 800 frozen problems, and count how many beat $\theta$ itself. The same 200 seeds
+are used at every model, so each seed is the same direction in weight space everywhere and can be paired.
+
+\textbf{Main results} (TOLERANT scorer, primary; isotropic noise unless stated):
+\begin{itemize}
+  \item $\tz$: confirmed density \kPpThreeZeroIsoTol/200 at a 3\,pp margin, 95\% Wilson CI \ciPpThreeZeroIsoTol;
+        norm-aware noise \kPpThreeZeroNATol/200.
+  \item GRPO step 25 / 50 / 400: \kPpThreeTwentyFiveIsoTol{} / \kPpThreeFiftyIsoTol{} / \kPpThreeFourHundredIsoTol{}
+        out of 200; norm-aware at step 400: \kPpThreeFourHundredNATol/200.
+  \item The collapse is nearly complete after 25 of 400 steps, when accuracy has only reached \ctrTwentyFiveIsoTol.
+  \item Paired by seed: \mcRefFourHundredIsoTol{} seeds improve $\tz$ but not step 400, \mcTFourHundredIsoTol{} the
+        reverse; mean paired gain difference \pdeltaFourHundredIsoTol{} \pciFourHundredIsoTol.
+  \item The GRPO update is tiny in weight space. $\|\theta_{400}-\tz\|=\dnormFourHundred$, about 1/63 of the norm of a
+        single perturbation ($\sigma\sqrt d=\sigmaSqrtD$).
+  \item Accuracy rises steadily along the straight line $\tz+\alpha\Delta\theta$, from \interpZero{} at $\alpha=0$ to
+        \interpOneQuarter{} at $\alpha=1.25$.
+\end{itemize}
+
+%=====================================================================
+\section{Setup}
+%=====================================================================
+\subsection{Model, task and data}
+\begin{itemize}
+  \item \textbf{Model:} Qwen2.5-3B-Instruct, bf16, pinned to one Hugging Face revision with a sha256 for every file
+        (Table~\ref{tab:setup}). The LM head is tied to the embedding.
+  \item \textbf{Task:} Countdown (TinyZero's \texttt{Countdown-Tasks-3to4}). Given 3 or 4 numbers and a target,
+        write an arithmetic expression that uses each number exactly once and equals the target.
+  \item \textbf{Splits} are frozen and pairwise disjoint by canonical key (sorted numbers, target):
+  \begin{itemize}
+    \item \emph{eval}: 800 items, split into halves A and B of 400 each, stratified by 3 vs 4 numbers. Used only for
+          density.
+    \item \emph{monitor}: 200 items. Used only for training curves, checkpoint choice and SFT matching.
+    \item \emph{pool}: 10{,}000 training items, with a 300-item train probe inside it.
+    \item An exclusion set of the 2{,}200 Countdown items used in the sibling project.
+  \end{itemize}
+  \item \textbf{Prompt:} the RandOpt paper prompt, frozen by sha256 and rendered with Qwen's chat template.
+\end{itemize}
+
+\subsection{Scoring and decoding}
+\begin{itemize}
+  \item \textbf{STRICT}: RandOpt's training rule. Takes the last \texttt{<answer>} block; byte-identical to the
+        sibling project's scorer.
+  \item \textbf{TOLERANT} (primary): the frozen geometry scorer, which accepts more answer formats.
+  \item The scorers do not look at truncation; truncation is recorded separately.
+  \item \textbf{Decoding:} greedy, in vLLM 0.30.0 with batch-invariant mode on. Each evaluation is one fixed
+        generate call over the whole set in a fixed order.
+  \item \textbf{Token cap:} 1{,}024 tokens in total (prompt plus completion); prompts are 116--124 tokens.
+\end{itemize}
+
+\subsection{Perturbations}
+\begin{itemize}
+  \item Every floating-point parameter is perturbed: $d=\nParams$ elements.
+  \item The noise for each tensor is keyed on \texttt{blake2b(namespace | seed | parameter name)}. It is drawn on
+        CUDA, added in fp32 and cast to bf16. The model is restored by copying a pristine snapshot, never by
+        subtracting the noise.
+  \item vLLM's fused \texttt{qkv\_proj} and \texttt{gate\_up\_proj} receive the concatenation of the per-piece
+        noise. A GPU test checks bit for bit that the tensors inside the engine equal those built in transformers.
+  \item \textbf{Isotropic:} absolute $\sigma=10^{-3}$ for every element.
+  \item \textbf{Norm-aware:} each tensor's noise is scaled by its RMS at $\tz$, normalised so that the overall
+        scale matches. The RMS values are frozen at $\tz$ and reused at every checkpoint.
+  \item The same seeds $0,\dots,199$ are used at every model.
+\end{itemize}
+
+\subsection{Density definitions}
+Let $s(\theta)$ be accuracy on the whole eval set, $s_A$ and $s_B$ accuracy on each half, and $\theta$ the
+center. All definitions are fixed in the 2026-11-05 specification.
+\begin{itemize}
+  \item \textbf{Confirmed density} (primary): the share of seeds with $s_h(\theta+\sigma\eps_i)\ge s_h(\theta)+m_h$
+        on \emph{both} halves $h\in\{A,B\}$. The margin $m$ is $k$ standard errors of the center on that half
+        ($\mathrm{SE}=\sqrt{p(1-p)/n_h}$, $k=1,2$) or a fixed 3 percentage points (``3\,pp'', the headline).
+  \item \textbf{Raw density}: the same rule on the whole set only.
+  \item \textbf{Noise null:} the confirmed density expected if a perturbation had no effect, with each half's
+        accuracy drawn from $\mathrm{Binomial}(n_h,p_h)/n_h$. A question-level bootstrap gives a second version.
+  \item \textbf{Absolute density}: the share of seeds with $s\ge\tau$, where $\tau$ is the $\tz$ center accuracy
+        plus 3\,pp (\tauTol{} TOLERANT, \tauStr{} STRICT), frozen after step 0.
+  \item \textbf{Format split} (user rule, fixed before any checkpoint data): a confirmed improver is a
+        \emph{format} improver if it is no longer confirmed once the questions the center truncates are dropped.
+        Otherwise it is a \emph{reasoning} improver.
+  \item \textbf{Paired comparison} at checkpoint $t$, for the same seed $i$:
+        $\Delta_i(t)=[s(\theta_t+\sigma\eps_i)-s(\theta_t)]-[s(\tz+\sigma\eps_i)-s(\tz)]$. We report its mean with
+        a bootstrap CI over seeds, and an exact McNemar test on the confirmed-improver indicator.
+\end{itemize}
+
+\subsection{Training}
+\begin{itemize}
+  \item \textbf{GRPO} with TRL 1.17.1 and colocated vLLM rollouts (Table~\ref{tab:setup}): 400 steps of 128 prompts
+        with $G=8$ samples each.
+  \item Learning rate $10^{-6}$, KL coefficient $10^{-3}$, rollout temperature 1.
+  \item Reward: STRICT, binary, with no format credit.
+  \item fp32 master weights with bf16 autocast; a checkpoint every 25 steps.
+  \item \textbf{Checkpoint rule} (on monitor TOLERANT accuracy, fixed in advance): \emph{early} and \emph{middle} are
+        the first saved steps reaching 25\% and 50\% of the total gain from $\tz$ to the final step. \emph{Final} is
+        step 400.
+  \item \textbf{SFT control} (planned): sample 4 responses per pool item from $\theta_{400}$, keep the STRICT-correct
+        ones, and fine-tune $\tz$ on them for 3 epochs. Pick the epoch whose monitor accuracy is closest to
+        $\theta_{400}$'s. Section~\ref{sec:sft} reports what happened.
+\end{itemize}
+
+\begin{table}[H]\centering\small
+\input{build/generated/tab_setup.tex}
+\caption{Configuration. Every value comes from \texttt{configs/base.yaml}.}\label{tab:setup}
+\end{table}
+
+%=====================================================================
+\section{Results}
+%=====================================================================
+\subsection{Training and checkpoint choice}
+Figure~\ref{fig:training} shows the GRPO run.
+\begin{itemize}
+  \item Mean rollout reward rises from \rewardFirst{} (first 10 steps) to \rewardLast{} (last 25 steps).
+  \item Token entropy falls from about 1.0 to about 0.15.
+  \item Completion length jumps from about 400 to about 600 tokens within 50 steps, then shrinks slowly.
+  \item The share of groups whose 8 samples all received the same reward (zero advantage, no gradient) dips early,
+        then climbs to \zeroStdLast.
+  \item The logged KL makes a discrete jump near step 100. We have not investigated it. It may be a change in how
+        TRL logs KL rather than in the policy.
+\end{itemize}
+
+Figure~\ref{fig:monitor} shows the monitor curve and the checkpoint rule. The monitor gain was 0.69 (from 0.01 to
+0.70), so the thresholds were \earlyThr{} and \middleThr. Early is step 25 and middle is step 50. Eval accuracy at
+the chosen checkpoints matches the monitor curve except at $\tz$ (Section~\ref{sec:monitor}).
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{grpo_training.pdf}
+\caption{GRPO training curves from the trainer log (400 steps).}\label{fig:training}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.92\linewidth]{monitor_curve.pdf}
+\caption{Greedy accuracy on the 200-item monitor slice at every saved checkpoint (blue), the thresholds of the
+checkpoint rule, and eval-set accuracy at the four measured points (orange).}\label{fig:monitor}
+\end{figure}
+
+\subsection{Density at \texorpdfstring{$\theta_0$}{theta0} and after GRPO}
+Table~\ref{tab:density} is the main result and Figure~\ref{fig:perturbed} shows the raw material.
+\begin{itemize}
+  \item \textbf{At $\tz$:} the 200 perturbed models are spread widely (Figure~\ref{fig:perturbed}a). Most of them lie
+        above the center: mean \meanZeroIsoTol{} against a center of \ctrZeroIsoTol.
+  \item \textbf{After GRPO:} the cloud tightens around the center. By step 400 almost every perturbed model lies
+        within $\pm$2\,pp of it (Figure~\ref{fig:perturbed}b).
+  \item \textbf{Noise null:} the expected confirmed density with no effect is at most 0.03 at every point
+        (Table~\ref{tab:density} uses the binomial null). The $\tz$ density is therefore far above chance, and the
+        post-training zeros are not an artifact of the margins.
+\end{itemize}
+
+\begin{table}[H]\centering\small
+\input{build/generated/tab_density.tex}
+\caption{Density at every measured point. ``Center'' is the unperturbed accuracy and ``mean pert.''\ the mean over
+the 200 perturbed models. Confirmed density is $k$ out of 200, at three margins, with the Wilson 95\% CI (in \%) for
+the 3\,pp margin. ``abs.''\ counts seeds with accuracy $\ge\tau$; after training every perturbed model clears $\tau$,
+which was set at $\tz$.}\label{tab:density}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{perturbed_accuracy.pdf}
+\caption{(a) Eval accuracy of each of the 200 perturbed models (dots) and of the unperturbed center (black bar).
+(b) The same, minus the center. Dashed: the 3\,pp margin.}\label{fig:perturbed}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{density_bars.pdf}
+\caption{Confirmed density at each margin, for both scorers. At step 25 under STRICT, \kPpThreeTwentyFiveIsoStr{}
+seeds are confirmed at 3\,pp, and all \fmtPpThreeTwentyFiveIsoStr{} are format improvers
+(Table~\ref{tab:format}).}\label{fig:densitybars}
+\end{figure}
+
+\paragraph{The confirmation rule.} Figure~\ref{fig:halves} plots each seed's gain on half A against its gain on half
+B. At $\tz$ the two are strongly correlated, so improvers are real improvements rather than noise on one half. After
+training the cloud sits on the origin.
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{halves_scatter.pdf}
+\caption{Per-seed gain on half A against half B. Shaded: the confirmed region at 3\,pp.}\label{fig:halves}
+\end{figure}
+
+\subsection{Paired comparison by seed}
+Table~\ref{tab:paired} and Figure~\ref{fig:paired} show the paired comparison.
+\begin{itemize}
+  \item Under TOLERANT, at every checkpoint, every $\tz$ improver stops being one (except 3 at step 25), and no new
+        improvers appear.
+  \item Under STRICT at step 25, 17 seeds improve both points and 13 improve only the checkpoint. These are the
+        format improvers of Table~\ref{tab:format}.
+  \item A seed's gain at $\tz$ does not predict its gain at the checkpoint: $r=\corrTwentyFive$, $\corrFifty$ and
+        $\corrFourHundred$ at steps 25, 50 and 400. The directions that helped $\tz$ are not the ones that help the
+        trained model, and at step 400 almost no direction helps.
+\end{itemize}
+
+\begin{table}[H]\centering\small
+\input{build/generated/tab_paired.tex}
+\caption{Paired comparison against $\tz$. Mean $\Delta$ is the mean over seeds of (gain at the checkpoint) minus
+(gain at $\tz$), with a bootstrap 95\% CI. The last three columns count confirmed improvers at 3\,pp, by seed. All
+exact McNemar $p<10^{-17}$.}\label{tab:paired}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{paired_seeds.pdf}
+\caption{Gain of the same seed at $\tz$ ($x$) and at the checkpoint ($y$).}\label{fig:paired}
+\end{figure}
+
+\subsection{Norm-aware noise}
+Scaling each tensor's noise by its RMS at $\tz$ changes almost nothing:
+\begin{itemize}
+  \item $\tz$: \kPpThreeZeroNATol/200, against \kPpThreeZeroIsoTol/200 with isotropic noise;
+  \item step 400: \kPpThreeFourHundredNATol/200.
+\end{itemize}
+The collapse is therefore not an artifact of putting the same absolute noise on tensors of very different scale.
+With norm-aware noise the step-400 neighbourhood is slightly below the center: mean \meanFourHundredNATol{} against
+\ctrFourHundredNATol.
+
+\subsection{Format vs reasoning improvers}
+Under the pre-registered format rule, nearly all of $\tz$'s improvers are reasoning improvers
+(Table~\ref{tab:format}): \fmtPpThreeZeroIsoTol{} of \kPpThreeZeroIsoTol{} at 3\,pp are format improvers. At step 25
+the few remaining improvers are all format improvers, and under STRICT there are \kPpThreeTwentyFiveIsoStr{} of
+them. At step 25 the center's STRICT accuracy (\ctrTwentyFiveIsoStr) trails TOLERANT (\ctrTwentyFiveIsoTol), and
+perturbations that fix the answer format close that gap.
+
+\begin{table}[H]\centering\small
+\input{build/generated/tab_format.tex}
+\caption{Confirmed improvers split by the format rule. Step 50 and step 400 have no confirmed improvers at 3\,pp.}\label{tab:format}
+\end{table}
+
+\subsection{\posthoc: \texorpdfstring{$\theta_0$}{theta0}'s greedy center is in a short-answer mode}\label{sec:short}
+\emph{This analysis was not in the specification. It was added after seeing the length distributions and should be
+read as exploratory.}
+
+The format rule only looks at truncation. The completion lengths (Figure~\ref{fig:lengths}) reveal a different
+effect:
+\begin{itemize}
+  \item \textbf{The $\tz$ center} answers \shortCtr{} of eval problems in at most \shortThr{} tokens (median
+        \medTokCtr{} tokens), usually by writing an expression with no worked steps. It gets \shortAccCtr{} of those
+        right, against \longAccCtr{} on its longer, untruncated answers.
+  \item \textbf{Perturbed copies} of $\tz$ answer only \shortPert{} of problems that briefly (median \medTokPert{}
+        tokens). Across seeds, accuracy and the share of short answers correlate at $r=\shortR$
+        (Figure~\ref{fig:short}a).
+  \item \textbf{After GRPO,} short answers vanish at step 25 and return to \shortFourHundred{} at step 400. There,
+        the center and its perturbations have the same rate (Figure~\ref{fig:short}b).
+\end{itemize}
+
+One reading is that $\tz$'s greedy decoder sits just inside a ``answer immediately'' mode, and most random
+directions push it out into working the problem through, which is much more accurate. Under this reading, $\tz$'s
+high density says more about how poor its greedy center is than about a thicket of better solutions. The
+perturbations do not produce better reasoning than the model already has when it does reason: perturbed long
+answers score \longAccPert, against the center's \longAccCtr{} on its own long answers.
+
+Separating the two effects would need new measurements, outside the specification. Options:
+\begin{itemize}
+  \item density with a center that is forced to reason (for example a prompt variant);
+  \item density at matched answer length;
+  \item density against the mean of the neighbourhood rather than against the center.
+\end{itemize}
+These are noted as follow-ups (Section~\ref{sec:limits}).
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{short_mode.pdf}
+\caption{(a) At $\tz$, each perturbed model's accuracy against its share of short answers ($\le\shortThr$ completion
+tokens); the orange diamond is the center. (b) Share of short answers at each checkpoint.}\label{fig:short}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{lengths.pdf}
+\caption{Completion lengths of the unperturbed center at each checkpoint. The spike near 900 tokens is truncation
+at the 1{,}024-token total cap.}\label{fig:lengths}
+\end{figure}
+
+\subsection{Truncation, parsing and difficulty}
+Figure~\ref{fig:trunc} shows truncation and parsing:
+\begin{itemize}
+  \item Perturbing $\tz$ doubles truncation, from \truncZero{} to \truncPertZero, because the perturbed models write
+        longer answers.
+  \item After training, perturbation leaves both rates unchanged: \truncFourHundred{} against \truncPertFourHundred{}
+        at step 400.
+  \item GRPO itself raises truncation sharply early on (\truncTwentyFive{} at step 25) before it comes back down.
+\end{itemize}
+Figure~\ref{fig:byn} splits accuracy by problem size. At step 400 the model solves 96\% of 3-number problems but
+47\% of 4-number problems. At $\tz$, perturbations double accuracy on both sizes.
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{truncation.pdf}
+\caption{(a) Share of eval items truncated at the cap and (b) share with a parseable answer: center against the mean
+of 200 perturbed models (isotropic).}\label{fig:trunc}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{by_n_numbers.pdf}
+\caption{TOLERANT accuracy by problem size.}\label{fig:byn}
+\end{figure}
+
+\subsection{Per-question rescue and break rates}
+For each question, the \emph{rescue rate} is the share of perturbations that solve it when the center does not, and
+the \emph{break rate} is the share that fail it when the center solves it. Questions are labelled by sampling $\tz$
+8 times at temperature 1: \heldAllWrong{} all wrong, \heldMixed{} mixed, \heldAllCorrect{} all correct.
+\begin{itemize}
+  \item \textbf{Gains at $\tz$ are broad} (Figure~\ref{fig:rescue}): \nRescued{} of the \nWrongZero{} problems the
+        center gets wrong are solved by at least one perturbation.
+  \item \textbf{Rescues follow sampling} (Figure~\ref{fig:collapse}): they come mostly from problems $\tz$ can
+        already solve when sampled (``mixed'').
+  \item \textbf{Robustness grows with training:} break rates fall steadily, so the trained model's correct answers
+        are far more robust to noise.
+\end{itemize}
+The train-probe labels from the GRPO log (number of appearances in a group with mixed rewards) are: never
+\probeNever, 1--2 times \probeOneTwo, 3 or more times \probeThreePlus. They are in the data release but are not
+analysed further here.
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{collapse.pdf}
+\caption{Mean rescue rate (a) and break rate (b) per checkpoint, by the $\tz$ sampled label of the question
+(TOLERANT, isotropic). No question was all-correct under sampling.}\label{fig:collapse}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.92\linewidth]{rescue_concentration.pdf}
+\caption{Rescue rate of every eval problem the $\tz$ center gets wrong, sorted.}\label{fig:rescue}
+\end{figure}
+
+\subsection{Geometry of the GRPO update}
+Table~\ref{tab:geometry} and Figure~\ref{fig:geometry} describe $\Delta\theta_t=\theta_t-\tz$.
+\begin{itemize}
+  \item \textbf{The update is tiny.} After 400 steps it is \dratioFourHundred{} of the norm of one perturbation.
+        GRPO travels about 60 times less far than the noise used to probe the neighbourhood.
+  \item \textbf{It grows sub-linearly.} Half its final norm is reached by step 50.
+  \item \textbf{It is spread across modules.} Attention output and MLP projections change most relative to their
+        size.
+  \item \textbf{It is not sparse.} \sparsityFourHundred{} of elements change by more than $10^{-3}$ of their
+        $\tz$ value.
+\end{itemize}
+
+The cosine between $\Delta\theta_t$ and each noise direction is of the order expected for random directions
+($\approx\randAbsCos\times10^{-6}$). The seeds that improved $\tz$ are, on average, very slightly more aligned with
+the GRPO update than the other seeds: $\cosdiffFourHundred\times10^{-6}$, CI \cosciFourHundred{} at step 400
+(Figure~\ref{fig:cosine}). The CI excludes zero at every checkpoint. The effect is small in absolute terms, but it
+is the one place where the $\tz$ improvers and the GRPO direction connect.
+
+\begin{table}[H]\centering\small
+\input{build/generated/tab_geometry.tex}
+\caption{Update geometry. $\sigma\sqrt d=\sigmaSqrtD$ is the expected norm of one isotropic perturbation. The last
+column is the mean cosine of $\tz$ improvers minus that of the other seeds, with its bootstrap CI.}\label{tab:geometry}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{geometry.pdf}
+\caption{(a) Distance from $\tz$ at every saved checkpoint. (b) Relative update norm by module type.}\label{fig:geometry}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.92\linewidth]{cosine.pdf}
+\caption{Cosine between the GRPO update and each seed's noise direction, for seeds that were confirmed improvers at
+$\tz$ (blue) and the rest (gray). Black bars: means. Dashed: the expected $|\cos|$ of a random direction.}\label{fig:cosine}
+\end{figure}
+
+\subsection{Interpolation \texorpdfstring{$\theta_0+\alpha\,\Delta\theta$}{theta0 + alpha Delta}}
+Accuracy rises monotonically along the straight line from $\tz$ to $\theta_{400}$ and keeps rising slightly past it
+($\alpha=1.25$: \interpOneQuarter; Figure~\ref{fig:interp}, Table~\ref{tab:interp}).
+\begin{itemize}
+  \item At the same distance from $\tz$, the actual GRPO checkpoints at steps 25 and 50 are a little below the
+        straight line.
+  \item Truncation along the line peaks early ($\alpha=0.25$), just as it does during training.
+\end{itemize}
+These are center-only evaluations; no density was measured on the line.
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{interpolation.pdf}
+\caption{Accuracy (a) and truncation (b) along $\tz+\alpha\,\Delta\theta_{400}$.}\label{fig:interp}
+\end{figure}
+
+\begin{table}[H]\centering\small
+\input{build/generated/tab_interp.tex}
+\caption{Interpolation, center-only evaluations.}\label{tab:interp}
+\end{table}
+
+%=====================================================================
+\section{The SFT control did not run correctly}\label{sec:sft}
+%=====================================================================
+The SFT control was meant to answer whether the density collapse is specific to RL, or happens with any
+fine-tuning that reaches the same accuracy. It failed:
+\begin{itemize}
+  \item \textbf{Data built correctly.} The data step kept 28{,}189 STRICT-correct samples from $\theta_{400}$ on
+        7{,}799 pool items, out of 40{,}000. Completions are 72--906 tokens long, and 11 exceed the 1{,}024-token
+        cap.
+  \item \textbf{Training diverged.} The first optimizer step logged a finite loss (0.32) and gradient norm (11.3).
+        From the second step on, every gradient norm is NaN, the loss is logged as 0 and entropy as NaN, for all 662
+        remaining steps.
+  \item \textbf{The model is broken.} All three saved epochs truncate 100\% of monitor answers with 0\% accuracy.
+        The matching rule then picked epoch 1 by default, and launch 10 measured density on this broken model.
+\end{itemize}
+Those tables are quarantined (\texttt{results/quarantine/}) and are excluded from every number in this report. The
+cause has not been found. The GRPO run uses the same precision settings (fp32 master weights, bf16 autocast) and
+trained normally. Fixing the control means diagnosing the divergence, rerunning launches 09 and 10, and re-picking
+the matched epoch. That is a few GPU-hours. Until then, the report cannot say whether the collapse is
+specific to RL.
+
+%=====================================================================
+\section{Monitor anomaly at \texorpdfstring{$\theta_0$}{theta0}}\label{sec:monitor}
+%=====================================================================
+$\tz$ scores \monZeroK/200 on the monitor slice against \evZeroK/800 on eval. The gap is concentrated in 3-number
+problems: \monThreeK/\monThreeN{} on monitor against \evThreeK/\evThreeN{} on eval (Fisher exact, two-sided,
+$p=\fisherP$).
+\begin{itemize}
+  \item Truncation and parse rates are similar on the two sets.
+  \item At every trained checkpoint the sets agree (Figure~\ref{fig:monvev}).
+  \item The checkpoint choice does not depend on it. With $\tz$ set to its eval accuracy, the thresholds become 0.225
+        and 0.383, which still select steps 25 and 50.
+\end{itemize}
+The cause is unknown. A cheap check is to re-evaluate the $\tz$ monitor slice on the same node.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.45\linewidth]{monitor_vs_eval.pdf}
+\caption{Center accuracy on the monitor slice against the eval set.}\label{fig:monvev}
+\end{figure}
+
+%=====================================================================
+\section{Interpretation (for discussion)}
+%=====================================================================
+\todo{Draft. Which reading the write-up commits to is a scientific call for the author.}
+\begin{enumerate}
+  \item \textbf{Strong reading:} GRPO moves the model out of a dense region of better solutions into a locally
+        optimal point, where random directions of size $\sigma\sqrt d$ no longer help. This happens within the
+        first 25 steps, while the weights have moved only $\dnormTwentyFive$ in norm.
+  \item \textbf{Deflationary reading} (Section~\ref{sec:short}): $\tz$'s density mostly reflects a poor greedy
+        decoding mode. Short, unreasoned answers are fragile, and noise knocks the model out of them. GRPO fixes the
+        mode within 25 steps, after which there is nothing for noise to fix. On this reading the collapse is real but
+        is not evidence that RL ``uses up'' a thicket of solutions.
+  \item \textbf{Robustness reading:} break rates fall with training, so the trained model is also much less
+        sensitive to noise in the harmful direction. Training makes the solution locally flat in both directions,
+        consistent with the narrow perturbed-accuracy distribution at step 400.
+\end{enumerate}
+The SFT control is what tells reading 1 apart from ``any fine-tuning does this'', and it is missing.
+
+%=====================================================================
+\section{Limitations and caveats}\label{sec:limits}
+%=====================================================================
+\begin{itemize}
+  \item \textbf{One $\sigma$.} All density is at $\sigma=10^{-3}$. The update is about 60 times smaller than one
+        perturbation, so the neighbourhood probed is far larger than the training step. Smaller $\sigma$ might
+        show structure that this scale averages out. $\sigma=10^{-3}$ also failed the specification's truncation
+        filter, which the author waived.
+  \item \textbf{One training run, one model, one task.} There are no seeds over GRPO runs, and only Qwen2.5-3B on
+        Countdown.
+  \item \textbf{Center as reference.} Density is measured relative to the center's greedy accuracy, so a poor
+        center inflates it (Section~\ref{sec:short}).
+  \item \textbf{SFT control missing} (Section~\ref{sec:sft}).
+  \item \textbf{Hardware-specific determinism.} Greedy text and CUDA noise depend on the GPU and the software
+        stack. Every evaluation ran on one node (an NVIDIA H200 NVL on a Texas A\&M CSCE lab GPU server) with pinned versions.
+  \item \textbf{Monitor anomaly at $\tz$} (Section~\ref{sec:monitor}).
+  \item \textbf{Many comparisons} (margins, scorers, noise types). The headline is fixed in advance (TOLERANT,
+        confirmed, 3\,pp, isotropic); everything else is supporting.
+  \item \textbf{Post-hoc analyses} (short answers; KL jump) are exploratory.
+\end{itemize}
+
+%=====================================================================
+\section{Reproducibility and data}
+%=====================================================================
+\begin{itemize}
+  \item Every number comes from the per-question results tables (\nEvalRows{} eval rows, excluding the quarantined
+        SFT rows). They were validated against a schema and checked for duplicates and for complete seeds and
+        questions.
+  \item Jobs ran at repository commits \texttt{11c4b13} ($\theta_0$, GRPO, steps 50 and 400) and \texttt{f53618d}
+        (step 25, interpolation, SFT).
+  \item This report is rebuilt by \texttt{report/make\_report.py} followed by \texttt{tectonic report/report.tex}.
+  \item The CSV data release is \texttt{results/release/}; its \texttt{README.md} documents every column.
+\end{itemize}
+
+\end{document}

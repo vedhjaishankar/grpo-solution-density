@@ -1,0 +1,42 @@
+# written by scripts/choose_checkpoints.py and scripts/sft.py pick; do not edit
+scorer: tolerant
+early: step_025
+middle: step_050
+final: step_400
+acc_by_step:
+  0: 0.01
+  25: 0.335
+  50: 0.47
+  75: 0.53
+  100: 0.6
+  125: 0.645
+  150: 0.615
+  175: 0.69
+  200: 0.675
+  225: 0.71
+  250: 0.685
+  275: 0.685
+  300: 0.685
+  325: 0.675
+  350: 0.705
+  375: 0.745
+  400: 0.7
+rule:
+  acc_step0: 0.01
+  final_step: 400
+  acc_final: 0.7
+  gain: 0.69
+  ok: true
+  early:
+    step: 25
+    threshold: 0.1825
+  middle:
+    step: 50
+    threshold: 0.355
+  final:
+    step: 400
+sft_matched: sft_epoch_1
+sft_monitor_acc:
+  sft_epoch_1: 0.0
+  sft_epoch_2: 0.0
+  sft_epoch_3: 0.0

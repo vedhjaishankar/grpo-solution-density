@@ -1,0 +1,12 @@
+.venv/
+.venv-gpu/
+.venv-report/
+__pycache__/
+*.pyc
+.pytest_cache/
+work/
+logs/
+report/build/
+results/release/
+results/checks/
+results/*.zip

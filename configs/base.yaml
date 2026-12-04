@@ -1,0 +1,194 @@
+# density-after-alignment: does GRPO training change local solution density around the weights?
+# Every number the code uses lives here (spec, 2026-11-05). Code never hardcodes one.
+# Override any key on the command line with --set a.b=value (YAML-parsed).
+
+paths:
+  thicket_coverage: ../thicket-coverage    # optional: the authors' earlier project (provenance checks only; not needed to run)
+  results: results                         # results tables (parquet parts) and completions
+  logs: logs
+  splits: data/splits                      # frozen item ids (splits.py refuses to overwrite)
+  user_dir: ""                             # unused here (kept so {user_dir} in server paths still formats)
+
+# Where GPU jobs keep large files. Every script takes --server local. Paths are relative to the repo root;
+# point them at a big disk with --set servers.local.ckpt_dir=/path (GRPO checkpoints are about 12 GB each).
+servers:
+  local: {host_substring: "", data_root: "work", ckpt_dir: "work/ckpts", model_dir: "work/models",
+          cache_dir: "work/cache"}
+
+model:
+  name: Qwen/Qwen2.5-3B-Instruct
+  # theta_0 is pinned (user's go, 2026-11-20): the HF commit, and the sha256 of every file the code reads at that
+  # commit. daa/jobs.py::base_model_path loads only this revision and refuses any file that differs. The weight
+  # hashes are HF's published LFS sha256; the rest were hashed from files downloaded at this commit. The tokenizer
+  # files equal the local copy the 2026-11-05 CPU prompt check used. This is HF main, unchanged since 2024-09-25.
+  revision: aa8e72537993ba99e69dfaafa59ed015b17504d1
+  files_sha256:
+    config.json: eed00b17e22553979d090fa492e587e92885e328914c8e0b0b78f0a0d3576b3b
+    generation_config.json: ea35dfb6fc5051b01114f9b995820d55dab01ed33ee490f6378b442af82c09f9
+    model.safetensors.index.json: bc8aaa0c87d4335177e01c765f1de0db81661c67c1a72fbfb0d521b09f5ddc56
+    model-00001-of-00002.safetensors: 67347b23fb4165b652eb6611f5e1f2a06dfcddba8e909df1b2b0b1857bee06c2
+    model-00002-of-00002.safetensors: a40d941d0e7e0b966ad8b62bb6d6b7c88cce1299197b599d9d0a4ce59aabfc1d
+    tokenizer.json: c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539
+    tokenizer_config.json: 5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583
+    vocab.json: ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910
+    merges.txt: 599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3
+  # What tokenizer-only uses need (CPU prompt checks and tests): base_model_path(cfg, weights=False).
+  tokenizer_files: [config.json, tokenizer.json, tokenizer_config.json, vocab.json, merges.txt]
+  dtype: bfloat16
+  # Qwen2.5-3B ties the LM head to the input embedding: one tensor, perturbed once (daa/perturb.py).
+  tie_word_embeddings: true
+
+data:
+  # TinyZero's Countdown set (user's choice, 2026-11-05): the parent of 2,000 of thicket-coverage's 2,200
+  # items (its rows 0-1999 are those items). Eval, monitor and pool come from position 2000 on.
+  tinyzero:
+    path: data/countdown_tinyzero/train.parquet
+    source: https://huggingface.co/datasets/Jiayi-Pan/Countdown-Tasks-3to4
+    revision: 408f70d177020686d34a56bba5952feb45aaaee4
+    file: data/train-00000-of-00001.parquet
+    sha256: a1b37bea0f439c858b11b908daa682e521f13f9592f1866b08650f58b730d126
+    rows: 490364
+  # thicket-coverage's Countdown file (byte copy): the exclusion set and the stored slice-B checks.
+  thicket_countdown:
+    path: data/thicket_countdown/countdown.json
+    source: thicket-coverage data/countdown/countdown.json (VsonicV/es-at-scale @ 1775c7286b9123b8764c4ee3301ccd9dfe853f7e)
+    sha256: f1b5c5865d9f4bc517991740175f14f6869a2f8e4b00f8602f4655fdc6ccd8ba
+    rows: 2200
+
+# The paper's Appendix I Countdown prompt as thicket-coverage used it in the 3B held-out test ("paper" prompt,
+# factorial corner qwen_default / work / dots): the only user turn, no system message, so Qwen2.5's chat
+# template adds its default system turn. Same template for GRPO rollouts and every evaluation. FROZEN:
+# daa/prompt.py refuses to run if its sha256 differs from template_sha256 (set after the CPU prompt check).
+prompt:
+  system: null
+  user_template: "Using the numbers {numbers}, create an equation that equals {target}. You can use basic arithmetic operations (+, -, *, /) and each number can only be used once. Show your work in <work> ... </work> tags. And return the final answer in <answer> ... </answer> tags, for example <answer> (1 + 2) / 3 </answer>."
+  template_sha256: 3af39ba397946c1bc3905efc8c7eff35e2a3ab7050ea3289020e418d6edbe8c0   # = the stored manifest's prompt_spec.user_template
+
+# Token cap: the same as the held-out test. 1024 tokens TOTAL (prompt + completion); each request's completion
+# budget is max_total_tokens - its own prompt length (thicket-coverage VLLMBackend.generate).
+generation:
+  max_total_tokens: 1024
+  top_k: 0
+  repetition_penalty: 1.0
+
+vllm:
+  batch_invariant: true         # VLLM_BATCH_INVARIANT=1 for every evaluation (user, 2026-11-05); asserted
+  deterministic_scheduling: true   # VLLM_ENABLE_V1_MULTIPROCESSING=0
+  enforce_eager: true
+  enable_prefix_caching: false
+  gpu_memory_utilization: 0.8
+  engine_seed: 20261105
+
+splits:
+  start_position: 2000          # TinyZero positions >= this; taken in file order
+  eval: {n: 800, halves: [A, B], stratify_by: n_numbers, half_seed: 0}
+  monitor: {n: 200}
+  pool: {n: 10000}
+  train_probe: {n: 300, seed: 0}
+
+exclusion:
+  # Configs and manifests in thicket-coverage that declare Countdown item sets (file positions; id == position).
+  declared:
+    - {config: configs/experiments/thicket_check_countdown.yaml, keys: [thicket_countdown.slices, thicket_countdown.replication_c.slice]}
+    - {config: configs/experiments/geometry_3b.yaml, keys: [geometry.slices, geometry.reserved]}
+    - {config: configs/experiments/fig2_landscape.yaml, keys: [landscape.tasks.countdown.n]}
+  grid_manifest: configs/experiments/grid_manifest.json
+  # Row files scanned for Countdown items (task == countdown, or a cd:<id> uid).
+  scan_dirs: [results, cache]
+  # Conservative addition: every item of thicket-coverage's Countdown file, used or not.
+  whole_thicket_file: true
+
+perturb:
+  include: ["*"]                # every floating-point parameter, as thicket-coverage (absolute sigma)
+  exclude: []
+  # Step 3 (scripts/choose_sigma.py, stored 3B paper-prompt bank, both slices, 100 draws per sigma):
+  #   confirmed (>= base + 3 pp on A AND on B)  tolerant 72 / 60 / 26, strict 62 / 46 / 19   (sigma 1e-3 / 2e-3 / 3e-3)
+  #   mean truncation of draws 36.25 / 41.39 / 39.09 %, base 14.62 % (A+B), limit base + 10 = 24.62 %
+  # Rule: highest confirmed fraction among sigmas with truncation <= limit, ties to the smaller sigma.
+  # No sigma met the truncation limit; the user waived it (2026-11-05) and chose 1e-3, which has the highest
+  # confirmed fraction under both scorers and the lowest truncation. The stored bank used RandOpt's `repo`
+  # noise; this repo uses iid noise (the geometry study found the two equivalent in population mean).
+  sigma: 1.0e-3
+  n_seeds: 200                  # seed_i = 0..199, the same at every checkpoint
+  seed_namespace: daa-perturb-v1    # 64-bit seed per tensor = blake2b(namespace|seed_i|hf_param_name)
+  noise_device: cuda            # torch generator device; part of the scheme (cpu and cuda streams differ)
+  schemes: [iso, norm_aware]
+  norm_aware:
+    rms_reference: step0        # per-tensor RMS taken from theta_0, so the directions are the same at every checkpoint
+  check_every: 20               # weights sha256 vs pristine after a restore, every this many perturbations
+
+evaluate:
+  sample_seed_root: 20261107    # seeds for sampled evaluations (collapse labels, SFT data)
+
+density:
+  margins: {se: [1, 2], pp: [3]}    # m = k * SE at the center, and fixed pp
+  tau_pp: 3                     # absolute density: share above tau = step-0 center accuracy + tau_pp
+  tau_file: configs/tau.yaml    # {strict, tolerant}: written ONCE by scripts/set_tau.py after step 0; never changed
+  n_bootstrap: 10000
+  bootstrap_seed: 20261108
+  confidence: 0.95
+
+collapse:
+  heldout: {G: 8, temperature: 1.0, top_p: 1.0}
+  probe_bins: [[0, 0, never], [1, 2, "1-2"], [3, null, ">=3"]]
+
+grpo:
+  trainer: trl
+  G: 8
+  prompts_per_step: 128
+  per_device_train_batch_size: 16       # completions per micro-batch; grad accumulation = 128 * 8 / this
+  learning_rate: 1.0e-6
+  lr_scheduler_type: constant_with_warmup
+  warmup_steps: 10
+  temperature: 1.0
+  top_p: 1.0
+  kl_coef: 0.001                # beta; a frozen reference model is loaded when > 0
+  loss_type: grpo
+  scale_rewards: group
+  vllm_importance_sampling_correction: true
+  max_steps: 400
+  sanity_steps: 30              # --sanity: a short run from theta_0 into <ckpt_dir>/grpo_sanity
+  save_every: 25                # keep all
+  seed: 0
+  policy_dtype: float32         # master weights; bf16 autocast. Pure bf16 would round away lr-1e-6 updates.
+  gradient_checkpointing: true
+  vllm_mode: colocate
+  vllm_gpu_memory_utilization: 0.3
+  # Rollout cap: "total" sets vLLM's max_model_len to generation.max_total_tokens and the completion cap to
+  # max_total_tokens - (shortest pool prompt), so each rollout stops at 1024 tokens total, as in evaluation.
+  # "uniform" caps every completion at max_total_tokens - (longest pool prompt) instead.
+  cap_mode: total
+  reward: strict                # binary 1/0, no format credit
+
+sft:
+  samples_per_item: 4
+  temperature: 1.0
+  top_p: 1.0
+  learning_rate: 1.0e-6
+  epochs: 3
+  per_device_train_batch_size: 16
+  gradient_accumulation_steps: 8
+  seed: 0
+
+checkpoints:
+  early_fraction: 0.25
+  middle_fraction: 0.5
+  scorer: tolerant
+
+geometry:
+  sparsity_rel_threshold: 1.0e-3
+  interpolation_alphas: [0.0, 0.25, 0.5, 0.75, 1.0, 1.25]
+
+# Checks against the stored 3B paper-prompt bank (replaces the item-for-item reproduction check; user, 2026-11-05).
+stored_bank:
+  run_dir: results/thicket_check_countdown/raw/paper/Qwen2.5-3B-Instruct   # under paths.thicket_coverage
+  draws_csv: results/thicket_check_countdown/draws.csv
+  protocol: 5593717b7120
+  slices: {A: [0, 400], B: [400, 800]}
+  # Sanity reference: slice B alone, truncation 54/400 = 13.5 % (user, 2026-11-05; 14.62 % is slices A+B)
+  base_B: {n: 400, correct_strict: 20, truncated: 54}     # 5.0 % train rule
+  sanity: {truncation_tolerance_pp: 5, confidence: 0.95}
+
+score_twice:
+  min_identical: 0.995
+

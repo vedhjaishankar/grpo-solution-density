@@ -1,0 +1,16 @@
+# GPU environment (developed on NVIDIA H100 NVL and H200 NVL). Pins copied from thicket-coverage (requirements-vllm.txt and the
+# versions its vLLM runs recorded in manifest_run.json: vllm 0.30.0, torch 2.13.0+cu130, transformers 5.18.0).
+vllm==0.30.0
+torch==2.13.0
+transformers==5.18.0
+# flashinfer JIT toolchain, pinned to one CUDA minor (vLLM compiles kernels at first use)
+nvidia-cuda-nvcc==13.0.*
+nvidia-nvvm==13.0.*
+nvidia-cuda-crt==13.0.*
+# trainer: TRL (verl 0.9.1 needs transformers < 5.11, and this stack is pinned to 5.18.0)
+trl==1.17.1
+PyYAML==6.0.3
+scipy==1.15.3
+pandas
+pyarrow
+pytest==9.1.1

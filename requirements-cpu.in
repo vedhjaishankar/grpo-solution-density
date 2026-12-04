@@ -1,0 +1,16 @@
+# CPU-only environment (tests and analysis; no vLLM). Every version equals requirements-gpu.lock.txt;
+# torch is the CPU build of the same release (index https://download.pytorch.org/whl/cpu); vLLM and the CUDA
+# toolchain are left out.
+torch==2.13.0
+transformers==5.18.0
+trl==1.17.1
+accelerate==1.15.0
+datasets==5.1.0
+numpy==2.3.5
+pandas==3.1.1
+pyarrow==26.0.1
+safetensors==0.8.0
+tokenizers==0.23.3
+PyYAML==6.0.3
+scipy==1.15.3
+pytest==9.1.1

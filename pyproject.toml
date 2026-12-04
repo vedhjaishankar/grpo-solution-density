@@ -1,0 +1,13 @@
+[project]
+name = "grpo-solution-density"
+version = "0.1.0"
+description = "Does GRPO training change local solution density around the weights? (Qwen2.5-3B-Instruct, Countdown)"
+requires-python = ">=3.11,<3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "gpu: needs a CUDA GPU and vLLM (a CUDA GPU); skipped unless --gpu is given",
+    "slow: tiny-model training smoke tests (CPU, a minute or two)",
+]
+addopts = "-ra"
