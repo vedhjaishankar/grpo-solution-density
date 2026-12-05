@@ -18,12 +18,13 @@ We measure at the base model θ₀ and at GRPO checkpoints, reusing the same 200
 | GRPO step 50 | 48.4% | **0** |
 | GRPO step 400 (final) | 71.8% | **0** |
 
-The full write-up, with every figure and table, is the LaTeX report in `report/`. Build it with
-`./reproduce_figures.sh`, which writes `report/build/report.pdf`.
+`./reproduce_figures.sh` redraws every figure of the analysis from the included results.
 
-- **SFT control:** it diverged to NaN during training. Its results are invalid and are not included (report, §4).
-- **Short-answer mode:** a post-hoc analysis (report, §3.6) suggests that much of θ₀'s density comes from
-  perturbations that stop the base model from answering without reasoning.
+- **SFT control:** it diverged to NaN during training. Its results are invalid and are not included.
+- **Short-answer mode:** a post-hoc analysis suggests that much of θ₀'s density comes from perturbations that stop
+  the base model from answering without reasoning (`figures/short_mode.png`).
+  - θ₀ answers 64% of problems in 100 tokens or fewer.
+  - Across perturbations, accuracy correlates −0.86 with the share of such short answers.
 
 ## Executables
 
@@ -32,7 +33,7 @@ root:
 
 | script | what it does | needs | time |
 |---|---|---|---|
-| `./reproduce_figures.sh` | Recomputes the density analysis from the included per-question results, then rebuilds every figure, table and number of the report, and the PDF if LaTeX is installed | any machine with Python 3.11; CPU only | about 1 minute |
+| `./reproduce_figures.sh` | Recomputes the density analysis from the included per-question results and draws all 16 figures as PNGs in `figures/` | any machine with Python 3.11; CPU only | under a minute |
 | `./run_pipeline.sh` | Runs the whole experiment from scratch: model download, density at θ₀, 400 GRPO steps, densities at the checkpoints, norm-aware noise, the SFT control, interpolation, reports | Linux and one large NVIDIA GPU (see below) | about 25–30 GPU-hours |
 
 ### Hardware note
@@ -52,7 +53,7 @@ On weaker machines, `run_pipeline.sh` will take much longer or may not work at a
 
 `reproduce_figures.sh` has none of these requirements.
 
-## Quick start (CPU, reproduces the report)
+## Quick start (CPU, reproduces the analysis)
 
 ```bash
 git clone https://github.com/vedhjaishankar/grpo-solution-density.git
@@ -60,12 +61,12 @@ cd grpo-solution-density
 ./reproduce_figures.sh
 ```
 
-The script creates `.venv-report` (numpy, pandas, scipy, matplotlib; it uses `uv` if installed, else `pip`). It then:
-- rewrites `results/reports/density.json` from the tables in `results/table/`;
-- writes the figures and LaTeX tables to `report/build/`;
-- compiles `report/build/report.pdf` if `tectonic` or `pdflatex` is available.
-
-The regenerated numbers are identical to the published run's.
+The script creates `.venv-analysis` (numpy, pandas, scipy, matplotlib; it uses `uv` if installed, else `pip`).
+It then:
+- rewrites `results/reports/density.json` from the tables in `results/table/`. The result is identical to the
+  published run's.
+- draws every figure into `figures/`, for example `density_bars.png` (the main result), `perturbed_accuracy.png`,
+  `paired_seeds.png`, `grpo_training.png`, `interpolation.png` and `short_mode.png`.
 
 ## Running the full experiment (GPU)
 
@@ -103,7 +104,7 @@ CUDA_VISIBLE_DEVICES=0 ./run_pipeline.sh fetch theta0       # only some stages
 
 Evaluation jobs resume where they stopped when rerun; a killed GRPO run restarts from step 0. Large files go to
 `work/` (override with `--set servers.local.ckpt_dir=/big/disk/ckpts`, and the same for `model_dir`). Logs go to
-`logs/`. Afterwards, `./reproduce_figures.sh` rebuilds the report from the new tables.
+`logs/`. Afterwards, `./reproduce_figures.sh` redraws the figures from the new tables.
 
 ## Repository layout
 
@@ -118,7 +119,7 @@ data/                      Countdown data (checksummed) and the frozen eval/moni
 results/table/             per-question results of every evaluation (parquet; 968,000 eval rows)
 results/summary/           the same results as small CSVs, with a column dictionary (README.md)
 results/geometry/          update geometry per checkpoint; results/grpo_logs/: GRPO training logs
-report/                    report.tex and make_report.py (all figures and tables); the PDF builds to report/build/
+analysis/make_figures.py   draws every figure from the results (run by reproduce_figures.sh); output in figures/
 tests/                     CPU tests (pytest); GPU tests run with --gpu
 ```
 

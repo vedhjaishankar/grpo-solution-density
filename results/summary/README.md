@@ -4,7 +4,7 @@ Qwen2.5-3B-Instruct on Countdown. For a model θ, 200 Gaussian weight perturbati
 same seeds at every model) are each evaluated greedily on 800 frozen Countdown problems (halves A and B, 400 each).
 "Density" is the share of perturbations that beat the unperturbed model. Models: the base model θ₀ (`step0`), GRPO
 checkpoints at steps 25, 50 and 400 (`step_025`, `step_050`, `step_400`), and centers along the line
-θ₀ + α(θ₄₀₀ − θ₀) (`interp_<α>`). The full method and results are in the report (`report/report.tex`; `./reproduce_figures.sh` builds the PDF).
+θ₀ + α(θ₄₀₀ − θ₀) (`interp_<α>`). The method is described in the repository README, and `./reproduce_figures.sh` draws the figures.
 
 **Not included:** the SFT control. That run diverged to NaN during training and its tables are invalid.
 
@@ -24,7 +24,7 @@ All evaluations ran on one NVIDIA H200 NVL with vLLM 0.30.0 in batch-invariant m
 - Accuracies are fractions in [0, 1].
 
 ## Files
-The per-question rows for every perturbed model (960,000 rows) are in `results/table/eval/<checkpoint>/<noise>/all.parquet`, with the same columns as `eval_centers_per_question.csv`. Running `report/make_report.py --release` also writes them as one CSV (57 MB) to `results/release/`.
+The per-question rows for every perturbed model (960,000 rows) are in `results/table/eval/<checkpoint>/<noise>/all.parquet`, with the same columns as `eval_centers_per_question.csv`.
 
 
 | file | rows | one row per |
@@ -72,5 +72,5 @@ seeds with `acc_tolerant_A ≥ center_A + 0.03` and `acc_tolerant_B ≥ center_B
 - Greedy text and the CUDA noise draws depend on the GPU and the software stack, so rerunning elsewhere will not
   reproduce rows exactly.
 - θ₀ answers 64% of problems in ≤100 tokens. Much of its density comes from perturbations that make it reason at
-  length (see the report, "short-answer mode").
+  length (see `figures/short_mode.png`).
 - θ₀ scores 2/200 on the monitor slice against 53/800 on eval. The cause is unknown.

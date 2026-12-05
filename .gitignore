@@ -1,13 +1,10 @@
 .venv/
 .venv-gpu/
-.venv-report/
+.venv-analysis/
 __pycache__/
 *.pyc
 .pytest_cache/
 work/
 logs/
-report/build/
-results/release/
+figures/
 results/checks/
-results/*.zip
-report/report.pdf

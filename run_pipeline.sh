@@ -100,4 +100,4 @@ for st in "${STAGES[@]}"; do
   echo "######## stage: $st  ($(date '+%F %T'))"
   "stage_$st" 2>&1 | tee -a "logs/pipeline_$st.log"
 done
-echo "Done. Rebuild the report from the new tables with ./reproduce_figures.sh"
+echo "Done. Redraw the figures from the new tables with ./reproduce_figures.sh"
